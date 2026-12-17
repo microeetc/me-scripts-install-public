@@ -3,20 +3,39 @@
     Instala o GLPI Agent (MSI) com TAG por empresa.
 
 .DESCRIPTION
-    Unico dado informado na execucao: -Tag (se omitido, o script pergunta).
+    A TAG e solicitada durante a execucao. Para automacao, -Tag pode ser
+    informado como parametro opcional.
     Script autocontido. Sempre instala a ultima versao do GLPI Agent (consulta
     a ultima release no GitHub); se a consulta falhar, usa uma URL de fallback.
     O servidor e o fallback ficam no topo e podem ser sobrescritos por variaveis
     de ambiente (GLPI_MSI_URL fixa uma versao, GLPI_SERVER, GLPI_NO_SSL_CHECK).
 
 .EXAMPLE
-    .\Install-GlpiAgent.ps1 -Tag "EMPRESA_X"
+    .\Install-GlpiAgent.ps1
+.EXAMPLE
+    .\Install-GlpiAgent.ps1 -Tag "EMPRESA_X"   # sem perguntar (automacao)
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, HelpMessage = 'TAG da empresa')]
+    # Opcional: se omitida, a TAG e solicitada durante a execucao
     [string]$Tag
 )
+
+# Solicita a TAG durante a execucao (sessao interativa)
+if (-not $Tag) {
+    if ([Environment]::UserInteractive -and $Host.Name -ne 'Default Host') {
+        do {
+            $Tag = (Read-Host 'Informe a TAG da empresa').Trim()
+            if (-not $Tag) { Write-Warning 'A TAG nao pode ser vazia.' }
+            elseif ($Tag -notmatch '^[\w\-\. ]+$') {
+                Write-Warning 'TAG contem caracteres invalidos (use letras, numeros, _ - . e espaco).'
+                $Tag = $null
+            }
+        } until ($Tag)
+    } else {
+        throw 'Sessao nao interativa: informe a TAG com -Tag.'
+    }
+}
 
 # ---- Padroes embutidos (script autocontido) ----
 # Podem ser sobrescritos pelas variaveis de ambiente GLPI_MSI_URL,

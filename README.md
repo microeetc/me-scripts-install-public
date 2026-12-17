@@ -3,6 +3,16 @@
 Scripts para configuração automática via curl
 Repositório público para permitir download e execução de qualquer dispositivo
 
+# GLPI
+## Instalação em ambiente Windows
+```powershell
+irm https://raw.githubusercontent.com/microeetc/me-scripts-install-public/refs/heads/master/glpi/windows/Install-GlpiAgent.ps1 | iex
+```
+## Instalação em ambiente Linux
+```bash
+wget -qO- https://raw.githubusercontent.com/microeetc/me-scripts-install-public/refs/heads/master/glpi/linux/install-glpi-agent.sh | sh
+```
+
 ## Ubuntu
 
 ```bash

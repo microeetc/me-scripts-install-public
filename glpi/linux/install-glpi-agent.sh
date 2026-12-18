@@ -14,6 +14,7 @@
 #   GLPI_SERVER         URL do servidor GLPI
 #   GLPI_NO_SSL_CHECK   1 = desativa validacao do certificado SSL
 #   GLPI_NONINTERACTIVE 1 = nunca faz perguntas (exige -t)
+#   GLPI_AUTO_INSTALL_DEPS 0 = so verifica requisitos, sem instalar pacotes
 #
 # Observacao: com sudo, as variaveis precisam ser preservadas:
 #   sudo GLPI_SERVER=https://... ./install-glpi-agent.sh -t TAG
@@ -39,7 +40,7 @@ warn() { printf 'AVISO: %s\n' "$*" >&2; }
 die()  { printf 'ERRO: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -68,10 +69,63 @@ ask() { # ask "pergunta" -> resposta em REPLY (maiusculas, sem espacos)
 # Requer root
 [ "$(id -u)" -eq 0 ] || die 'Execute como root (sudo).'
 
-# Dependencias
-for cmd in curl perl; do
-    command -v "$cmd" >/dev/null 2>&1 || die "Dependencia ausente: $cmd"
-done
+# ---- Requisitos: verifica e instala o que estiver faltando ----
+REQUIRED_CMDS=(curl perl)          # comandos necessarios
+REQUIRED_PERL_MODULES=()           # modulos Perl necessarios (ex.: JSON::PP)
+AUTO_INSTALL_DEPS="${GLPI_AUTO_INSTALL_DEPS:-1}"   # 0 = apenas verifica e falha
+
+detect_pkg_manager() {
+    local m
+    for m in dnf yum apt-get zypper; do
+        command -v "$m" >/dev/null 2>&1 && { printf '%s' "$m"; return 0; }
+    done
+    return 1
+}
+
+perl_module_pkg() { # nome do pacote que fornece o modulo Perl, por gerenciador
+    local mod="$1" mgr="$2" base
+    case "$mgr" in
+        apt-get) base="$(printf '%s' "${mod//::/-}" | tr '[:upper:]' '[:lower:]')"; printf 'lib%s-perl' "$base" ;;
+        *)       printf 'perl-%s' "${mod//::/-}" ;;
+    esac
+}
+
+ensure_requirements() {
+    local mgr='' missing_pkgs=() item
+    mgr="$(detect_pkg_manager || true)"
+
+    for item in "${REQUIRED_CMDS[@]}"; do
+        command -v "$item" >/dev/null 2>&1 || missing_pkgs+=("$item")
+    done
+    if command -v perl >/dev/null 2>&1; then
+        for item in "${REQUIRED_PERL_MODULES[@]}"; do
+            perl -M"$item" -e1 >/dev/null 2>&1 || missing_pkgs+=("$(perl_module_pkg "$item" "${mgr:-dnf}")")
+        done
+    fi
+
+    [ "${#missing_pkgs[@]}" -eq 0 ] && return 0
+    log "Requisitos ausentes: ${missing_pkgs[*]}"
+
+    [ "$AUTO_INSTALL_DEPS" = '1' ] || die "Instale manualmente: ${missing_pkgs[*]} (GLPI_AUTO_INSTALL_DEPS=0)."
+    [ -n "$mgr" ] || die "Gerenciador de pacotes nao identificado. Instale manualmente: ${missing_pkgs[*]}"
+
+    log "Instalando requisitos via ${mgr}..."
+    case "$mgr" in
+        dnf|yum)  "$mgr" -y install "${missing_pkgs[@]}" ;;
+        apt-get)  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing_pkgs[@]}" ;;
+        zypper)   zypper -n install "${missing_pkgs[@]}" ;;
+    esac || die "Falha ao instalar requisitos: ${missing_pkgs[*]}"
+
+    # Revalida apos a instalacao
+    for item in "${REQUIRED_CMDS[@]}"; do
+        command -v "$item" >/dev/null 2>&1 || die "Requisito ainda ausente apos instalacao: $item"
+    done
+    for item in "${REQUIRED_PERL_MODULES[@]}"; do
+        perl -M"$item" -e1 >/dev/null 2>&1 || die "Modulo Perl ainda ausente apos instalacao: $item"
+    done
+}
+
+ensure_requirements
 
 # TAG obrigatoria
 TAG_RE='^[A-Za-z0-9_. -]+$'

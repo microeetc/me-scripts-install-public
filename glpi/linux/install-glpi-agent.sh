@@ -21,8 +21,10 @@
 set -Eeuo pipefail
 
 # ---- Padroes embutidos (script autocontido) ----
+RELEASE_PAGE_URL='https://github.com/glpi-project/glpi-agent/releases/latest'
+RELEASE_DL_BASE='https://github.com/glpi-project/glpi-agent/releases/download'
 RELEASE_API_URL='https://api.github.com/repos/glpi-project/glpi-agent/releases/latest'
-DEFAULT_INSTALLER_URL='https://github.com/glpi-project/glpi-agent/releases/download/1.21/glpi-agent-1.21-linux-installer.pl'
+DEFAULT_INSTALLER_URL='https://github.com/glpi-project/glpi-agent/releases/download/1.22/glpi-agent-1.22-linux-installer.pl'
 DEFAULT_SERVER='https://help.spkr.com.br/front/inventory.php'
 DEFAULT_NO_SSL_CHECK='0'
 # ------------------------------------------------
@@ -94,16 +96,18 @@ NO_SSL_CHECK=0
 INSTALLER_URL="${GLPI_INSTALLER_URL:-}"
 USED_FALLBACK=0
 if [ -z "$INSTALLER_URL" ]; then
-    if json="$(curl -fsSL --max-time 30 -A 'SPKR-GlpiAgentInstaller' "$RELEASE_API_URL" 2>/dev/null)" &&
-       INSTALLER_URL="$(printf '%s' "$json" | perl -MJSON::PP -e '
-            local $/; my $r = decode_json(<STDIN>);
-            for my $a (@{ $r->{assets} || [] }) {
-                if ($a->{name} =~ /^glpi-agent-[\d.]+-linux-installer\.pl$/) {
-                    print $a->{browser_download_url}; exit 0;
-                }
-            }
-            exit 1;')" && [ -n "$INSTALLER_URL" ]; then
-        log "Ultima versao encontrada: $(printf '%s' "$json" | perl -MJSON::PP -e 'local $/; print decode_json(<STDIN>)->{tag_name}')"
+    # 1) Redirect de /releases/latest (sem JSON, sem limite de API); 2) API via grep
+    latest_url=''
+    if final="$(curl -fsSL --max-time 30 -A 'SPKR-GlpiAgentInstaller' -o /dev/null -w '%{url_effective}' "$RELEASE_PAGE_URL" 2>/dev/null)" &&
+       [[ "$final" =~ /releases/tag/([0-9][0-9.]*)$ ]]; then
+        latest_url="${RELEASE_DL_BASE}/${BASH_REMATCH[1]}/glpi-agent-${BASH_REMATCH[1]}-linux-installer.pl"
+    elif api="$(curl -fsSL --max-time 30 -A 'SPKR-GlpiAgentInstaller' "$RELEASE_API_URL" 2>/dev/null)"; then
+        latest_url="$(printf '%s' "$api" | grep -oE '"browser_download_url": *"[^"]*/glpi-agent-[0-9.]+-linux-installer\.pl"' |
+            head -n1 | sed -E 's/.*"(https:[^"]*)"$/\1/')"
+    fi
+    if [ -n "$latest_url" ] && curl -fsSLI --max-time 30 -o /dev/null "$latest_url" 2>/dev/null; then
+        INSTALLER_URL="$latest_url"
+        log "Ultima versao encontrada: ${INSTALLER_URL##*/}"
     else
         warn 'Nao foi possivel consultar a ultima versao. Usando fallback.'
         INSTALLER_URL="$DEFAULT_INSTALLER_URL"

@@ -10,7 +10,7 @@ irm https://raw.githubusercontent.com/microeetc/me-scripts-install-public/refs/h
 ```
 ## Instalação em ambiente Linux
 ```bash
-wget -qO- https://raw.githubusercontent.com/microeetc/me-scripts-install-public/refs/heads/master/glpi/linux/install-glpi-agent.sh | sh
+wget -qO- https://raw.githubusercontent.com/microeetc/me-scripts-install-public/refs/heads/master/glpi/linux/install-glpi-agent.sh | bash
 ```
 
 ## Ubuntu
